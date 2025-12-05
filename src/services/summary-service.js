@@ -1,18 +1,20 @@
-// services/summary-service.js
-import budgetService from "./budget-service.js";
-import expensesService from "./expenses-service.js";
+import { AppDataSource } from "../database/data-source.js";
+import { Budget } from "../entities/budget.entity.js";
+import expenseService from "./expense-service.js";
+
+const budgetRepo = AppDataSource.getRepository(Budget);
 
 const getSummary = async () => {
-    const budget = budgetService._getRawBudget();
-    const expenses = expensesService._getRawExpenses();
+    const budgetRow = await budgetRepo.findOneBy();
+    const budget = budgetRow ? budgetRow.amount : 0;
 
-    const totalExpense = expenses.reduce((acc, e) => acc + e.amount, 0);
+    const totalExpense = await expenseService._getTotalExpense();
+
     const remaining = budget - totalExpense;
 
-    let percentage = 0;
-    if (budget > 0) {
-        percentage = Math.round((totalExpense / budget) * 100);
-    }
+    const percentage = budget > 0
+        ? Math.round((totalExpense / budget) * 100)
+        : 0;
 
     let status = "safe";
     if (percentage >= 80) status = "danger";
