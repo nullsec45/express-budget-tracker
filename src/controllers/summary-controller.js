@@ -1,16 +1,16 @@
+// controllers/summary-controller.js
 import summaryService from "../services/summary-service.js";
 
-const getSummary = async (req, res, next) => {
-    try {
-        const result = await summaryService.getSummary();
-        res.status(200).json({
-            data:result
-        });
-    } catch (e) {
-        next(e);
-    }
-};
+class SummaryController {
 
-export default {
-    getSummary
-};
+    async getSummary (req, res, next) {
+        try {
+            const result = await summaryService.getSummary();
+            res.status(200).json(result);
+        } catch (e) {
+            next(e);
+        }
+    }
+}
+
+export default new SummaryController();
