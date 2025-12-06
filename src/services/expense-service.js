@@ -2,52 +2,106 @@ import { AppDataSource } from "../database/data-source.js";
 import { Expense } from "../entities/expense.entity.js";
 import { validate } from "../validations/validation.js";
 import { createExpenseValidation } from "../validations/expense-validation.js";
-import { ResponseError } from "../errors/response-errror.js";
-
-const repo = AppDataSource.getRepository(Expense);
-
-const listExpense = async () => {
-    return await repo.find();
-};
+import { responseValue, responseValueWithData } from "../utils/response.js";
+import budgetService from "../services/budget-service.js";
+import { isUUID} from "../utils/is-uuid.js";
 
 
-const createExpense = async (request) => {
-    const data = validate(createExpenseValidation, request);
-
-    const expense = repo.create({
-        description: data.description,
-        amount: data.amount_expense
-    });
-
-    await repo.save(expense);
-
-    return expense;
-};
-
-const deleteExpense = async (id) => {
-    const expense = await repo.findOneBy({ id });
-
-    if (!expense) {
-        throw new ResponseError(404, "Expense not found");
+class ExpenseService {
+    
+    get expenseRepo() {
+        return AppDataSource.getRepository(Expense);
     }
 
-    await repo.delete(id);
+    async listExpense() {
+        try{
+            const resuilt= await this.expenseRepo.find();
 
-    return { success: true };
-};
+            return responseValueWithData(true, 200, 'Success Get Data Expense', resuilt);
+        }catch(error){
+            return responseValue(false, 500, error.message || 'Internal server error');
+        }
+    }
 
-const _getTotalExpense = async () => {
-    const result = await repo
-        .createQueryBuilder("expense")
-        .select("SUM(expense.amount)", "total")
-        .getRawOne();
+   async createExpense(request) {
+       try {
+            const data = validate(createExpenseValidation, request);
 
-    return Number(result.total) || 0;
-};
+            if (data.amount_expense <= 0) {
+                return responseValue(false, 400, "Amount must be greater than 0");
+            }
 
-export default {
-    listExpense,
-    createExpense,
-    deleteExpense,
-    _getTotalExpense
-};
+            const budgetResult = await budgetService.getBudget(); 
+            
+            if (!budgetResult.status || !budgetResult.data) {
+                return responseValue(false, 404, "Budget data not found");
+            }
+
+            const currentBudget = parseInt(budgetResult.data.amount);
+
+            if (data.amount_expense > currentBudget) {
+                return responseValue(false, 400, "The total expenditure cannot be more than the budget");
+            }
+
+            const expense = this.expenseRepo.create({
+                description: data.description,
+                amount: data.amount_expense
+            });
+
+            const result = await this.expenseRepo.save(expense);
+
+            const remainingBudget = currentBudget - parseInt(data.amount_expense);
+
+            await budgetService.updateBudget({
+                amount_budget: remainingBudget
+            }, 'reduce');
+
+            return responseValueWithData(true, 201, 'Success create expense', result);
+
+       } catch (error) {
+            return responseValue(false, 500, error.message || 'Internal server error');
+       }
+    }
+
+    async deleteExpense(id) {
+       try{
+            if (!isUUID(id)){
+                return responseValue(false, 400, 'Bad query params');
+            }
+            const expense = await this.expenseRepo.findOneBy({ id });
+
+            if (!expense) {
+                return responseValue(false, 404, 'Expense not found');
+            }
+
+            const amountExpense=expense.amount;
+
+            await this.expenseRepo.delete(id);
+
+            const budgetResult = await budgetService.getBudget(); 
+            
+            if (!budgetResult.status || !budgetResult.data) {
+                return responseValue(false, 404, "Budget data not found");
+            }
+
+            await budgetService.updateBudget({
+                amount_budget:amountExpense
+            }, 'add');
+
+            return responseValue(true, 200, 'Sucess delete expense');
+       }catch(error){
+            return responseValue(false, 500, error.message || 'Internal server error');
+       }
+    }
+
+    async _getTotalExpense() {
+        const result = await this.expenseRepo
+            .createQueryBuilder("expense")
+            .select("SUM(expense.amount)", "total")
+            .getRawOne();
+
+        return Number(result.total) || 0;
+    }
+}
+
+export default new ExpenseService();
