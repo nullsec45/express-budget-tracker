@@ -8,4 +8,4 @@ web.use(express.json());
 
 web.use(router);
 
-web.use(errorMiddleware);
+// web.use(errorMiddleware);
